@@ -52,3 +52,7 @@ The main interactive map works independently of the exhibition server.
 ## IIIF
 
 The website uses [IIIF](https://iiif.io/) and `srcset` to fetch and show responsive images. See [IIIFImage.vue](src/components/IIIFImage.vue) for details.
+
+Opening a photo adds `?photo=<iiifId>` to the URL, alongside the map position in the hash. These links open the exact photo directly, including photos later in a measuring point's collection. The dataset has no photo labels, so links and download filenames use the stable IIIF ID.
+
+Hover over a photo (or focus its download button with the keyboard) to download the full-resolution JPEG from the original IIIF service. The button stays visible on touch devices. Downloads are named `rijksdriehoeksmeting-<iiifId>.jpg`.

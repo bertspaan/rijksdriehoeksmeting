@@ -1,14 +1,14 @@
 <template>
   <div class="modal" ref="dialogElement" role="dialog" aria-modal="true"
-    :aria-label="`Photos of measuring point ${pointNumber}`"
+    :aria-label="pointNumber ? `Photos of measuring point ${pointNumber}` : 'Measuring point photos'"
     v-on:keydown.left.prevent="previous" v-on:keydown.right.prevent="next"
     v-on:keydown.esc.prevent.stop="close" v-on:keydown.tab="trapFocus">
     <div class="container">
       <div class="image" ref="imageContainer">
         <div v-if="currentPhoto" class="photo-frame" :style="imageSize">
           <IIIFImage :key="currentPhoto.iiifId" :iiifId="currentPhoto.iiifId" :dimensions="currentPhoto.dimensions"
-            :alt="`Photo ${photoIndex + 1} of ${photos.length} of measuring point ${pointNumber}`" v-on:click="close" />
-          <PointNumber class="photo-number" :number="pointNumber" />
+            :alt="`Photo ${photoIndex + 1} of ${photos.length}${pointNumber ? ` of measuring point ${pointNumber}` : ''}`" v-on:click="close" />
+          <PointNumber v-if="pointNumber" class="photo-number" :number="pointNumber" />
         </div>
       </div>
       <div class="centered">
@@ -30,10 +30,9 @@ import IIIFImage from './IIIFImage.vue'
 import PointNumber from './PointNumber.vue'
 import type { Photo } from '../types'
 
-const props = defineProps<{ photos: Photo[]; pointNumber: number }>()
-const emit = defineEmits<{ close: [] }>()
-const photoIndex = ref(0)
-const currentPhoto = computed(() => props.photos[photoIndex.value])
+const props = defineProps<{ photos: Photo[]; pointNumber?: number; photoIndex: number }>()
+const emit = defineEmits<{ close: []; 'select-photo': [index: number] }>()
+const currentPhoto = computed(() => props.photos[props.photoIndex])
 const dialog = useTemplateRef<HTMLDivElement>('dialogElement')
 const closeButton = useTemplateRef<HTMLButtonElement>('closeButton')
 const container = useTemplateRef<HTMLDivElement>('imageContainer')
@@ -62,11 +61,11 @@ onBeforeUnmount(() => {
 })
 
 function previous() {
-  if (photoIndex.value > 0) photoIndex.value--
+  if (props.photoIndex > 0) emit('select-photo', props.photoIndex - 1)
 }
 
 function next() {
-  if (photoIndex.value < props.photos.length - 1) photoIndex.value++
+  if (props.photoIndex < props.photos.length - 1) emit('select-photo', props.photoIndex + 1)
 }
 
 function trapFocus(event: KeyboardEvent) {

@@ -6,11 +6,13 @@
       :width="dimensions[0]" :height="dimensions[1]" loading="lazy" decoding="async"
       v-on:load="state = 'loaded'" v-on:error="state = 'error'" />
     <span v-if="state === 'error'" class="image-error">Image unavailable</span>
+    <DownloadImage :key="iiifId" :iiifId="iiifId" />
   </span>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
+import DownloadImage from './DownloadImage.vue'
 import type { Photo } from '../types'
 
 const props = withDefaults(defineProps<Photo & { alt?: string }>(), {

@@ -28,7 +28,7 @@ import { onBeforeUnmount, onMounted, shallowRef, useTemplateRef } from 'vue'
 import throttle from 'lodash/throttle.js'
 import KDBush from 'kdbush'
 import { around } from 'geokdbush'
-import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl'
+import { Map as MapLibreMap, setWorkerUrl, type ExpressionSpecification } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Locations } from '../types'
@@ -36,13 +36,62 @@ import PointNumber from './PointNumber.vue'
 
 setWorkerUrl(workerUrl)
 
-const props = defineProps<{ locations: Locations }>()
+const props = defineProps<{ locations: Locations; initialCenter?: [number, number] }>()
 const emit = defineEmits<{ update: [ids: number[], mapMoved: boolean] }>()
 const container = useTemplateRef<HTMLDivElement>('mapContainer')
 const rectanglePadding = 30
 let map: MapLibreMap | undefined
 let index: KDBush | undefined
 let highlightedIds: number[] = []
+const smallRadius: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 8, 3, 16, 5]
+const selectionLayers = new Map<number, ReturnType<typeof setTimeout> | undefined>()
+const transitionDuration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180
+
+function updateSelection(nextIds: number[]) {
+  if (!map) return
+  const instance = map
+  for (const id of highlightedIds) {
+    if (nextIds.includes(id)) continue
+    const layerId = `selected-point-${id}`
+    instance.setPaintProperty(layerId, 'circle-radius', smallRadius)
+    selectionLayers.set(id, setTimeout(() => {
+      if (instance.getLayer(layerId)) instance.removeLayer(layerId)
+      selectionLayers.delete(id)
+    }, transitionDuration + 50))
+  }
+  for (const id of nextIds) {
+    if (highlightedIds.includes(id)) continue
+    const layerId = `selected-point-${id}`
+    clearTimeout(selectionLayers.get(id))
+    selectionLayers.set(id, undefined)
+    if (instance.getLayer(layerId)) {
+      instance.setPaintProperty(layerId, 'circle-radius', 6)
+      continue
+    }
+    // Feature-state expressions do not support native paint transitions.
+    // Separate selected circles let MapLibre interpolate their radius itself.
+    instance.addLayer({
+      id: layerId,
+      type: 'circle',
+      source: 'points',
+      filter: ['==', ['id'], id],
+      paint: {
+        'circle-radius': smallRadius,
+        'circle-radius-transition': { duration: transitionDuration, delay: 0 },
+        'circle-color': '#b5232d',
+        'circle-stroke-color': '#fff',
+        'circle-stroke-width': 1.5
+      }
+    })
+    // Render the small circle first so the transition has a starting value.
+    instance.once('render', () => {
+      if (highlightedIds.includes(id) && instance.getLayer(layerId)) {
+        instance.setPaintProperty(layerId, 'circle-radius', 6)
+      }
+    })
+  }
+  highlightedIds = nextIds
+}
 interface NumberedPoint {
   number: number
   pointX: number
@@ -93,13 +142,7 @@ function sendData(mapMoved = true) {
     return lat <= nw.lat && lat >= se.lat && lng >= nw.lng && lng <= se.lng
   })
 
-  for (const id of highlightedIds) {
-    map.setFeatureState({ id, source: 'points' }, { highlight: false })
-  }
-  highlightedIds = nearest.map((id) => props.locations.features[id].id)
-  for (const id of highlightedIds) {
-    map.setFeatureState({ id, source: 'points' }, { highlight: true })
-  }
+  updateSelection(nearest.map((id) => props.locations.features[id].id))
   updateNumberedPoints()
   emit('update', highlightedIds, mapMoved)
 }
@@ -120,7 +163,7 @@ onMounted(() => {
     minZoom: 7,
     maxZoom: 16.5,
     maxBounds: [[1.5, 49.8], [8.5, 55.0]],
-    center: [4.922, 52.369],
+    center: props.initialCenter ?? [4.922, 52.369],
     zoom: 9,
     hash: true,
     pitchWithRotate: false,
@@ -135,10 +178,8 @@ onMounted(() => {
       type: 'circle',
       source: 'points',
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'],
-          8, ['case', ['boolean', ['feature-state', 'highlight'], false], 6, 4],
-          16, ['case', ['boolean', ['feature-state', 'highlight'], false], 6, 7]],
-        'circle-color': ['case', ['boolean', ['feature-state', 'highlight'], false], '#b5232d', '#087f8c'],
+        'circle-radius': smallRadius,
+        'circle-color': '#b5232d',
         'circle-stroke-color': '#fff',
         'circle-stroke-width': 1.5
       }
@@ -157,6 +198,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   throttledSendData.cancel()
+  for (const timeout of selectionLayers.values()) clearTimeout(timeout)
   map?.remove()
 })
 </script>
